@@ -115,3 +115,41 @@ CREATE INDEX IF NOT EXISTS idx_products_category_name
 
 CREATE INDEX IF NOT EXISTS idx_order_reviews_order_id
     ON order_reviews (order_id);
+
+-- Business question: What is delivered product-price revenue for May 2018, and
+-- how does the order status/purchase timestamp index affect this query plan?
+-- The first EXPLAIN temporarily removes the index in a transaction; ROLLBACK
+-- restores it before the second EXPLAIN. The query itself does not change data.
+BEGIN;
+
+DROP INDEX idx_orders_status_purchase_timestamp;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    DATE_TRUNC('month', o.order_purchase_timestamp)::DATE AS revenue_month,
+    SUM(item.price) AS revenue
+FROM orders AS o
+JOIN order_items AS item
+    ON item.order_id = o.order_id
+WHERE o.order_status = 'delivered'
+  AND o.order_purchase_timestamp >= TIMESTAMP '2018-05-01'
+  AND o.order_purchase_timestamp < TIMESTAMP '2018-06-01'
+GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp)::DATE;
+
+ROLLBACK;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    DATE_TRUNC('month', o.order_purchase_timestamp)::DATE AS revenue_month,
+    SUM(item.price) AS revenue
+FROM orders AS o
+JOIN order_items AS item
+    ON item.order_id = o.order_id
+WHERE o.order_status = 'delivered'
+  AND o.order_purchase_timestamp >= TIMESTAMP '2018-05-01'
+  AND o.order_purchase_timestamp < TIMESTAMP '2018-06-01'
+GROUP BY DATE_TRUNC('month', o.order_purchase_timestamp)::DATE;
+
+-- Recorded test: without the index, PostgreSQL used a sequential scan on orders
+-- (33.331 ms). With the index, it used a bitmap index/heap scan (13.550 ms).
+-- This one-run timing is illustrative and can vary with cache and system load.
