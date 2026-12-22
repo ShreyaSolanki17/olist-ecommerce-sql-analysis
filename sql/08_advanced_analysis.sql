@@ -195,3 +195,48 @@ ORDER BY weekday_number, purchase_hour;
 
 -- Business interpretation: The busiest weekday-hour combination was Tuesday at
 -- 14:00, with 1,124 orders; this pattern can inform staffing and service planning.
+
+-- Business question: Which three products generate the most product-price
+-- revenue in each category from delivered orders? Freight is excluded.
+WITH product_revenue AS (
+    SELECT
+        product.product_id,
+        product.product_category_name,
+        COALESCE(
+            translation.product_category_name_english,
+            product.product_category_name,
+            'Uncategorized'
+        ) AS category_name,
+        SUM(item.price) AS revenue
+    FROM orders AS o
+    JOIN order_items AS item
+        ON item.order_id = o.order_id
+    JOIN products AS product
+        ON product.product_id = item.product_id
+    LEFT JOIN product_category_translation AS translation
+        ON translation.product_category_name = product.product_category_name
+    WHERE o.order_status = 'delivered'
+    GROUP BY
+        product.product_id,
+        product.product_category_name,
+        translation.product_category_name_english
+),
+ranked_products AS (
+    SELECT
+        product_id,
+        category_name,
+        revenue,
+        ROW_NUMBER() OVER (
+            PARTITION BY category_name
+            ORDER BY revenue DESC, product_id
+        ) AS product_rank
+    FROM product_revenue
+)
+SELECT
+    category_name,
+    product_rank,
+    product_id,
+    revenue
+FROM ranked_products
+WHERE product_rank <= 3
+ORDER BY category_name, product_rank;
